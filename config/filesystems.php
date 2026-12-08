@@ -41,7 +41,16 @@ return [
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
-            'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage',
+            // Root-relative, deliberately. Built from APP_URL this emitted
+            // http://localhost/storage/... into every <img> on the games page:
+            // correct for nobody, because the panel is reached by its own
+            // address and APP_URL is a server-side setting that no browser
+            // sees. A relative URL loads the art from whatever host served the
+            // page, so it works on a tailnet address, on localhost with a
+            // port, and on a customer's own domain with nothing configured.
+            // Anything that needs an absolute URL (mail, a webhook payload)
+            // wraps this in url(), which is where the host belongs.
+            'url' => '/storage',
             'visibility' => 'public',
             'throw' => false,
             'report' => false,

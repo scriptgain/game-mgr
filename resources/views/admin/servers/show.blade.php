@@ -488,7 +488,7 @@
                                 @else
                                     <span class="flex flex-wrap gap-1.5">
                                         @foreach ($server->allocations as $allocation)
-                                            <span class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">{{ $allocation->address() }}</span>
+                                            <span class="rounded-md bg-slate-100 ring-1 ring-inset ring-slate-200 px-1.5 py-0.5 font-mono text-xs text-slate-700">{{ $allocation->address() }}</span>
                                         @endforeach
                                     </span>
                                 @endif

@@ -205,3 +205,127 @@
     .vx-table tbody td.text-right { justify-content: flex-end; }
     .vx-table tbody td.text-right > div { justify-content: flex-end; }
 }
+
+/* Searchable dropdown (public/js/gamemgr.js, searchableSelects).
+ *
+ * UNLAYERED on purpose. In Tailwind v4 a rule appended here outside @layer
+ * outranks anything inside one regardless of specificity, which is what we
+ * want for a control painted over a native <select> that carries utilities of
+ * its own. Nothing else in the project defines a .vx-cbx class, so there is
+ * nothing here to collide with.
+ *
+ * The button copies the <x-select> look exactly, because it is drawn on top of
+ * one and the two must be indistinguishable while the page loads.
+ */
+.vx-cbx { position: relative; }
+
+/* Hidden with opacity, not display, so a `required` select stays focusable for
+   constraint validation. Still in flow, so its width class still sizes the box. */
+.vx-cbx-native { opacity: 0; pointer-events: none; }
+
+.vx-cbx-btn {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: .5rem 2.75rem .5rem .75rem;
+    border-radius: .5rem;
+    background: #fff;
+    font-size: .875rem;
+    line-height: 1.25rem;
+    color: #0f172a;
+    text-align: left;
+    cursor: pointer;
+    /* The resting edge. R15 case 3: a surface on a light ground has one. */
+    box-shadow: inset 0 0 0 1px #cbd5e1;
+    transition: box-shadow .12s;
+}
+.vx-cbx-btn:hover { box-shadow: inset 0 0 0 1px var(--color-brand-400); }
+.vx-cbx-btn:disabled { opacity: .6; cursor: not-allowed; }
+.vx-cbx-btn:disabled:hover { box-shadow: inset 0 0 0 1px #cbd5e1; }
+
+.vx-cbx-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vx-cbx-face-empty { color: #64748b; }
+
+.vx-cbx-chev {
+    position: absolute;
+    right: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1rem;
+    height: 1rem;
+    color: #94a3b8;
+    pointer-events: none;
+}
+
+.vx-cbx-panel {
+    position: fixed;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: .75rem;
+    background: #fff;
+    box-shadow: inset 0 0 0 1px #cbd5e1, 0 12px 28px -8px rgb(15 23 42 / .28);
+}
+
+.vx-cbx-head { position: relative; flex: 0 0 auto; border-bottom: 1px solid #e2e8f0; }
+.vx-cbx-searchicon {
+    position: absolute; left: .75rem; top: 50%; transform: translateY(-50%);
+    width: 1rem; height: 1rem; color: #94a3b8; pointer-events: none;
+}
+.vx-cbx-search {
+    display: block; width: 100%; border: 0; background: transparent;
+    padding: .625rem .75rem .625rem 2.25rem;
+    font-size: .875rem; color: #0f172a;
+}
+.vx-cbx-search::placeholder { color: #94a3b8; }
+.vx-cbx-search:focus { outline: none; }
+.vx-cbx-search::-webkit-search-cancel-button { appearance: none; }
+
+.vx-cbx-list { flex: 1 1 auto; overflow-y: auto; padding: .375rem; position: relative; }
+
+/* A row in a column of identical rows: a FULL border on all four sides at
+   rest, changing color on hover and for the current one. Not border-y. The
+   resting border is transparent and reserved so nothing moves a pixel. */
+.vx-cbx-opt {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    width: 100%;
+    margin-top: -1px;
+    padding: .4375rem .625rem;
+    border: 1px solid transparent;
+    border-radius: .375rem;
+    background: transparent;
+    font-size: .875rem;
+    line-height: 1.25rem;
+    color: #334155;
+    text-align: left;
+    cursor: pointer;
+}
+.vx-cbx-opt:first-child { margin-top: 0; }
+.vx-cbx-opt-text { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vx-cbx-tick { width: 1rem; height: 1rem; flex: 0 0 auto; color: var(--color-brand-600); }
+
+.vx-cbx-opt:hover,
+.vx-cbx-opt-active {
+    z-index: 1;
+    border-color: var(--color-brand-300);
+    background: var(--color-brand-50);
+    color: #0f172a;
+}
+.vx-cbx-opt-on {
+    border-color: var(--color-brand-200);
+    background: var(--color-brand-50);
+    color: #0f172a;
+    font-weight: 500;
+}
+.vx-cbx-opt-on:hover,
+.vx-cbx-opt-on.vx-cbx-opt-active { border-color: var(--color-brand-400); }
+.vx-cbx-opt:disabled { opacity: .5; cursor: not-allowed; }
+.vx-cbx-opt:disabled:hover { border-color: transparent; background: transparent; }
+
+.vx-cbx-empty { padding: .75rem .625rem; font-size: .875rem; color: #64748b; }

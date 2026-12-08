@@ -79,7 +79,10 @@
 
                         <div class="mt-auto flex items-center gap-1 pt-4">
                             @if ($game->category)
-                                <span class="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium capitalize text-slate-600">{{ Str::headline($game->category) }}</span>
+                                {{-- x-badge rather than a hand-rolled span: this one had
+                                     bg-slate-100 with no ring, so the chip had no edge on a
+                                     white card, and a text-[11px] size nothing else uses. --}}
+                                <x-badge color="neutral">{{ Str::headline($game->category) }}</x-badge>
                             @endif
                             <div class="ms-auto flex items-center gap-1">
                                 <x-icon-button href="{{ route('admin.templates.index', ['game' => $game->id]) }}" icon="cube" title="Templates For {{ $game->name }}" />

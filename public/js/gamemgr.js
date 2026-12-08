@@ -2537,3 +2537,337 @@ document.addEventListener('alpine:init', () => {
         form.submit();
     });
 })();
+
+/* Searchable dropdowns.
+ *
+ * House rule: a dropdown with four or more options is a searchable combobox,
+ * not a native <select>. A native select holding every node, every owner or
+ * every Minecraft version offers one way to find an entry, type-to-match on
+ * the first letter, and the list that is short today is the one another node
+ * grows.
+ *
+ * The <select> STAYS in the DOM and stays the source of truth. Everything
+ * already works against it: the form posts it, Alpine x-model binds it,
+ * onchange="this.form.submit()" fires from it, and a page with no JavaScript
+ * yet still renders a working control. This only paints a better one on top.
+ *
+ * Three things here are deliberate and each one was a bug in the obvious
+ * version:
+ *
+ *   - The select is hidden with opacity, NOT display:none or visibility.
+ *     Several of these are `required`, and the browser refuses to focus a
+ *     display:none control while refusing to submit the form, which surfaces
+ *     as "An invalid form control is not focusable" and no visible complaint.
+ *     An opacity:0 element of real size is still focusable, so constraint
+ *     validation keeps working and its bubble still points at the right box.
+ *   - It stays in the layout FLOW and the button is absolutely positioned over
+ *     it, so the select's own width class (w-44, w-48, w-full) still decides
+ *     the box and nothing moves when this runs. Taking the select out of flow
+ *     collapsed every wrapper to zero width.
+ *   - Option labels are written with textContent, never innerHTML. These lists
+ *     hold server names, node names and usernames, all of which a customer
+ *     chose.
+ *
+ * Rows carry a full border on all four sides at rest, changing color on hover
+ * and for the current option, per house style. Not border-y: a row in a column
+ * of identical rows needs the left and right edges too.
+ */
+(function searchableSelects() {
+    var MIN_OPTIONS = 4;
+    var live = null;
+
+    var PATH = {
+        search: 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z',
+        check: 'm4.5 12.75 6 6 9-13.5',
+        chevron: 'm19.5 8.25-7.5 7.5-7.5-7.5',
+    };
+
+    // Matches the <x-icon> component's wrapper so a JS-drawn glyph and a
+    // Blade-drawn one are the same weight and size.
+    function icon(d, cls) {
+        var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        s.setAttribute('class', cls);
+        s.setAttribute('fill', 'none');
+        s.setAttribute('viewBox', '0 0 24 24');
+        s.setAttribute('stroke-width', '1.5');
+        s.setAttribute('stroke', 'currentColor');
+        s.setAttribute('aria-hidden', 'true');
+        var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('stroke-linecap', 'round');
+        p.setAttribute('stroke-linejoin', 'round');
+        p.setAttribute('d', d);
+        s.appendChild(p);
+        return s;
+    }
+
+    function labelTextFor(sel) {
+        var el = null;
+        if (sel.id) {
+            try { el = document.querySelector('label[for="' + CSS.escape(sel.id) + '"]'); } catch (e) { el = null; }
+        }
+        if (! el) el = sel.closest('label');
+        var text = el ? el.textContent.trim() : '';
+        return text || (sel.getAttribute('name') || 'Option');
+    }
+
+    function upgrade(sel) {
+        if (sel.dataset.vxCbx) return;
+        if (sel.multiple || sel.hasAttribute('data-no-combobox')) return;
+        // Three options or fewer does not need a search box; a filter over two
+        // choices is comic, and the styled native select is already correct.
+        if (sel.options.length < MIN_OPTIONS) return;
+
+        var wrap = sel.parentElement;
+        if (! wrap) return;
+
+        sel.dataset.vxCbx = '1';
+        wrap.classList.add('vx-cbx');
+        sel.classList.add('vx-cbx-native');
+
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'vx-cbx-btn';
+        btn.setAttribute('aria-haspopup', 'listbox');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.setAttribute('aria-label', labelTextFor(sel));
+        if (sel.disabled) btn.disabled = true;
+
+        var face = document.createElement('span');
+        face.className = 'vx-cbx-face';
+        btn.appendChild(face);
+        btn.appendChild(icon(PATH.chevron, 'vx-cbx-chev'));
+        wrap.appendChild(btn);
+
+        var inst = { sel: sel, btn: btn, face: face, panel: null, filter: null, list: null, rows: [], active: -1 };
+
+        function syncFace() {
+            var opt = sel.options[sel.selectedIndex];
+            var text = opt ? opt.textContent.trim() : '';
+            face.textContent = text;
+            face.classList.toggle('vx-cbx-face-empty', ! text || (opt && opt.value === ''));
+            btn.disabled = sel.disabled;
+        }
+        inst.syncFace = syncFace;
+        syncFace();
+
+        // Alpine's x-model writes el.value with no event, so `change` alone
+        // leaves the button showing a stale label. Wrapping the property on
+        // this one element catches every programmatic set, including Alpine's.
+        var desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+        if (desc && desc.get && desc.set) {
+            Object.defineProperty(sel, 'value', {
+                configurable: true,
+                enumerable: false,
+                get: function () { return desc.get.call(this); },
+                set: function (v) { desc.set.call(this, v); syncFace(); if (live === inst) render(inst); },
+            });
+        }
+        sel.addEventListener('change', syncFace);
+
+        // The option list is rebuilt under us on the Minecraft picker, where
+        // versions and builds arrive after a fetch.
+        new MutationObserver(function () {
+            syncFace();
+            if (live === inst) render(inst);
+        }).observe(sel, { childList: true, subtree: true });
+
+        // A <label for> click focuses the select, which is invisible. Hand it on.
+        sel.addEventListener('focus', function () { if (live !== inst) btn.focus(); });
+
+        btn.addEventListener('click', function () { live === inst ? close() : open(inst); });
+        btn.addEventListener('keydown', function (e) {
+            if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(inst); }
+        });
+    }
+
+    function open(inst) {
+        close();
+        live = inst;
+        inst.btn.setAttribute('aria-expanded', 'true');
+
+        var panel = document.createElement('div');
+        panel.className = 'vx-cbx-panel';
+        panel.setAttribute('role', 'dialog');
+
+        var head = document.createElement('div');
+        head.className = 'vx-cbx-head';
+        head.appendChild(icon(PATH.search, 'vx-cbx-searchicon'));
+        var filter = document.createElement('input');
+        filter.type = 'search';
+        filter.className = 'vx-cbx-search';
+        filter.placeholder = 'Search ' + inst.sel.options.length + ' options';
+        // The dropdown it belongs to is its label; there is nowhere in a popover
+        // to put a visible one, so this is the icon-only control case.
+        filter.setAttribute('aria-label', inst.btn.getAttribute('aria-label') || 'Search');
+        filter.setAttribute('data-no-label', '');
+        filter.setAttribute('autocomplete', 'off');
+        head.appendChild(filter);
+        panel.appendChild(head);
+
+        var list = document.createElement('div');
+        list.className = 'vx-cbx-list';
+        list.setAttribute('role', 'listbox');
+        panel.appendChild(list);
+
+        inst.panel = panel;
+        inst.filter = filter;
+        inst.list = list;
+
+        // Body-anchored, so nothing in the page can clip it.
+        document.body.appendChild(panel);
+        render(inst);
+        place(inst);
+        filter.focus();
+
+        filter.addEventListener('input', function () { render(inst); });
+        filter.addEventListener('keydown', function (e) { keys(inst, e); });
+        panel.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    }
+
+    function render(inst) {
+        if (! inst.panel) return;
+        var q = (inst.filter.value || '').trim().toLowerCase();
+        var list = inst.list;
+        list.textContent = '';
+        inst.rows = [];
+
+        var current = inst.sel.options[inst.sel.selectedIndex];
+
+        Array.prototype.forEach.call(inst.sel.options, function (opt) {
+            var text = opt.textContent.trim();
+            if (q && text.toLowerCase().indexOf(q) === -1) return;
+
+            var row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'vx-cbx-opt';
+            row.setAttribute('role', 'option');
+            row.setAttribute('aria-selected', opt === current ? 'true' : 'false');
+            if (opt.disabled) row.disabled = true;
+            if (opt === current) row.classList.add('vx-cbx-opt-on');
+
+            var span = document.createElement('span');
+            span.className = 'vx-cbx-opt-text';
+            // textContent: these are server, node and owner names.
+            span.textContent = text;
+            row.appendChild(span);
+            if (opt === current) row.appendChild(icon(PATH.check, 'vx-cbx-tick'));
+
+            row.addEventListener('click', function () { choose(inst, opt); });
+            row.addEventListener('mousemove', function () { setActive(inst, inst.rows.indexOf(row)); });
+
+            list.appendChild(row);
+            inst.rows.push(row);
+        });
+
+        if (! inst.rows.length) {
+            var none = document.createElement('p');
+            none.className = 'vx-cbx-empty';
+            none.textContent = 'Nothing matches that.';
+            list.appendChild(none);
+        }
+
+        var onIndex = inst.rows.findIndex(function (r) { return r.classList.contains('vx-cbx-opt-on'); });
+        setActive(inst, onIndex > -1 ? onIndex : (inst.rows.length ? 0 : -1));
+    }
+
+    function setActive(inst, i) {
+        inst.rows.forEach(function (r) { r.classList.remove('vx-cbx-opt-active'); });
+        inst.active = i;
+        var row = inst.rows[i];
+        if (! row) return;
+        row.classList.add('vx-cbx-opt-active');
+        var box = inst.list.getBoundingClientRect();
+        var r = row.getBoundingClientRect();
+        if (r.bottom > box.bottom) inst.list.scrollTop += r.bottom - box.bottom;
+        else if (r.top < box.top) inst.list.scrollTop -= box.top - r.top;
+    }
+
+    function keys(inst, e) {
+        if (e.key === 'Escape') { e.preventDefault(); close(); inst.btn.focus(); return; }
+        if (e.key === 'ArrowDown') { e.preventDefault(); setActive(inst, Math.min(inst.active + 1, inst.rows.length - 1)); return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); setActive(inst, Math.max(inst.active - 1, 0)); return; }
+        if (e.key === 'Home') { e.preventDefault(); setActive(inst, 0); return; }
+        if (e.key === 'End') { e.preventDefault(); setActive(inst, inst.rows.length - 1); return; }
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            var row = inst.rows[inst.active];
+            if (! row) return;
+            var text = row.querySelector('.vx-cbx-opt-text').textContent;
+            var opt = Array.prototype.find.call(inst.sel.options, function (o) { return o.textContent.trim() === text; });
+            if (opt) choose(inst, opt);
+        }
+    }
+
+    function choose(inst, opt) {
+        var sel = inst.sel;
+        sel.value = opt.value;
+        // Both, because Alpine listens for input and a filter form listens for
+        // change, and neither fires on its own when the value is set in code.
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        var btn = inst.btn;
+        close();
+        // The form may have been submitted by that change event, in which case
+        // focusing a button on a page being replaced is harmless.
+        btn.focus();
+    }
+
+    function place(inst) {
+        var panel = inst.panel;
+        if (! panel) return;
+        var r = inst.btn.getBoundingClientRect();
+        var gap = 4;
+        var width = Math.max(r.width, 240);
+        // Clamp to the viewport rather than widening the page.
+        width = Math.min(width, window.innerWidth - 16);
+        panel.style.width = width + 'px';
+
+        var h = panel.offsetHeight;
+        var below = window.innerHeight - r.bottom - gap;
+        var top = (below >= h || below >= r.top) ? r.bottom + gap : Math.max(8, r.top - gap - h);
+        var left = Math.min(Math.max(8, r.left), window.innerWidth - width - 8);
+
+        panel.style.top = Math.max(8, Math.min(top, window.innerHeight - 8 - Math.min(h, window.innerHeight - 16))) + 'px';
+        panel.style.left = left + 'px';
+        panel.style.maxHeight = (window.innerHeight - 24) + 'px';
+    }
+
+    function close() {
+        if (! live) return;
+        var inst = live;
+        live = null;
+        inst.btn.setAttribute('aria-expanded', 'false');
+        if (inst.panel && inst.panel.parentNode) inst.panel.parentNode.removeChild(inst.panel);
+        inst.panel = inst.filter = inst.list = null;
+        inst.rows = [];
+    }
+
+    function scan(root) {
+        (root || document).querySelectorAll('select').forEach(upgrade);
+    }
+
+    document.addEventListener('mousedown', function (e) {
+        if (! live) return;
+        if (e.target === live.btn || live.btn.contains(e.target)) return;
+        close();
+    });
+    document.addEventListener('keydown', function (e) { if (live && e.key === 'Escape') { close(); } });
+    // Scroll-away and resize close rather than chase the trigger around.
+    window.addEventListener('scroll', function () { if (live) close(); }, true);
+    window.addEventListener('resize', function () { if (live) close(); });
+
+    if (document.readyState !== 'loading') scan();
+    else document.addEventListener('DOMContentLoaded', function () { scan(); });
+
+    // Alpine renders selects inside x-if and x-for after first paint.
+    document.addEventListener('alpine:initialized', function () { scan(); });
+    new MutationObserver(function (records) {
+        records.forEach(function (rec) {
+            Array.prototype.forEach.call(rec.addedNodes, function (node) {
+                if (node.nodeType !== 1) return;
+                if (node.tagName === 'SELECT') upgrade(node);
+                else scan(node);
+            });
+        });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+})();
