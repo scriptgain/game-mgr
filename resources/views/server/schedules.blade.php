@@ -67,7 +67,7 @@
                             <ol class="mt-3 space-y-1.5">
                                 @foreach ($schedule->tasks as $task)
                                     <li class="flex items-center gap-3 text-sm">
-                                        <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-100 text-xs font-semibold text-slate-600 shrink-0">{{ $task->sequence }}</span>
+                                        <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-100 ring-1 ring-inset ring-slate-200 text-xs font-semibold text-slate-600 shrink-0">{{ $task->sequence }}</span>
                                         <span class="text-slate-700 min-w-0 truncate">{{ $task->describe() }}</span>
                                         @if ($task->time_offset > 0)
                                             <span class="text-xs text-slate-400 shrink-0">after {{ \App\Support\Format::duration($task->time_offset) }}</span>
